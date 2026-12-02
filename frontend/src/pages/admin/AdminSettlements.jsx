@@ -8,7 +8,14 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { adminService } from '../../services/adminService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { adminNavItems } from './adminNav';
+
+const ADMIN_SETTLEMENT_EVENTS = [
+  'admin.payment_processed',
+  'admin.settlement_created',
+  'admin.settlement_updated',
+];
 
 export default function AdminSettlements() {
   const [data, setData] = useState(null);
@@ -19,8 +26,8 @@ export default function AdminSettlements() {
   const [creating, setCreating] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState(null);
 
-  const fetchSettlements = useCallback(async () => {
-    setLoading(true);
+  const fetchSettlements = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminService.getSettlements();
       setData(res);
@@ -37,6 +44,10 @@ export default function AdminSettlements() {
   useEffect(() => {
     fetchSettlements();
   }, [fetchSettlements]);
+
+  useWebSocket(ADMIN_SETTLEMENT_EVENTS, () => {
+    fetchSettlements(true);
+  });
 
   const handleCreateBatch = async () => {
     setCreating(true);

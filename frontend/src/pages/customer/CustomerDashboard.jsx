@@ -16,7 +16,17 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { customerService } from '../../services/customerService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { customerNavItems } from './customerNav';
+
+const CUSTOMER_DASHBOARD_EVENTS = [
+  'transaction.created',
+  'transaction.updated',
+  'payment.success',
+  'payment.failed',
+  'wallet.balance_updated',
+  'transaction.settlement_updated',
+];
 
 export default function CustomerDashboard() {
   const [data, setData] = useState(null);
@@ -38,9 +48,14 @@ export default function CustomerDashboard() {
 
   useEffect(() => {
     fetchDashboard();
-    const interval = setInterval(() => fetchDashboard(true), 7000);
-    return () => clearInterval(interval);
   }, [fetchDashboard]);
+
+  useWebSocket(CUSTOMER_DASHBOARD_EVENTS, (evt) => {
+    if (evt.event === 'wallet.balance_updated' && evt.data?.balance !== undefined) {
+      setData((prev) => (prev ? { ...prev, balance: evt.data.balance } : prev));
+    }
+    fetchDashboard(true);
+  });
 
   return (
     <PortalLayout
@@ -123,7 +138,7 @@ export default function CustomerDashboard() {
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Recent Transactions</h3>
-                <p className="text-xs text-slate-500">Auto-refreshes every 7 seconds</p>
+                <p className="text-xs text-slate-500">Live updates via WebSocket</p>
               </div>
               <div className="flex items-center gap-3">
                 <button

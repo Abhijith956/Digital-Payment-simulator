@@ -4,10 +4,25 @@ from django.db import transaction as db_transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from config.events import ADMIN_GROUP, customer_group, merchant_group, publish_event
 from ledger.models import LedgerEntry
 from merchants.models import Merchant
 from wallets.models import Wallet
 from .models import Transaction
+
+
+def _txn_event_payload(txn):
+    return {
+        'transaction_id': txn.transaction_id,
+        'status': txn.status,
+        'amount': str(txn.amount),
+        'currency': txn.currency,
+        'category': txn.category,
+        'customer_id': txn.customer_id,
+        'merchant_id': txn.merchant.merchant_id,
+        'merchant_name': txn.merchant.name,
+        'failure_reason': txn.failure_reason,
+    }
 
 
 def generate_reference(prefix):
@@ -36,15 +51,25 @@ def initiate_customer_payment(customer, merchant, amount, category):
             'amount': f'Amount ({amount} LRD) exceeds available wallet balance ({wallet.balance} LRD).'
         })
 
-    return Transaction.objects.create(
-        transaction_id=generate_reference('TXN'),
-        customer=customer,
-        merchant=merchant,
-        amount=amount,
-        currency=wallet.currency,
-        category=category,
-        status=Transaction.STATUS_PENDING,
-    )
+    with db_transaction.atomic():
+        txn = Transaction.objects.create(
+            transaction_id=generate_reference('TXN'),
+            customer=customer,
+            merchant=merchant,
+            amount=amount,
+            currency=wallet.currency,
+            category=category,
+            status=Transaction.STATUS_PENDING,
+        )
+        payload = _txn_event_payload(txn)
+
+        def _notify():
+            publish_event(customer_group(customer.id), 'transaction.created', payload)
+            publish_event(merchant_group(merchant.id), 'merchant.transaction_updated', payload)
+            publish_event(ADMIN_GROUP, 'admin.transaction_created', payload)
+
+        db_transaction.on_commit(_notify)
+        return txn
 
 
 def simulate_payment_success(transaction_id):
@@ -109,6 +134,38 @@ def simulate_payment_success(transaction_id):
             description=f"Credit merchant payable for {txn.category} payment from {txn.customer.name} ({txn.transaction_id})",
         )
 
+        txn_payload = _txn_event_payload(txn)
+        wallet_payload = {
+            'wallet_id': wallet.wallet_id,
+            'balance': str(wallet.balance),
+            'currency': wallet.currency,
+            'transaction_id': txn.transaction_id,
+        }
+        merchant_payable_payload = {
+            'merchant_id': merchant.merchant_id,
+            'payable_balance': str(merchant.payable_balance),
+            'outstanding_payable_balance': str(merchant.outstanding_payable_balance),
+            'currency': txn.currency,
+            'transaction_id': txn.transaction_id,
+        }
+        admin_processed_payload = {**txn_payload, 'outcome': 'SUCCESS'}
+
+        def _notify_success():
+            c_group = customer_group(txn.customer_id)
+            m_group = merchant_group(txn.merchant_id)
+            publish_event(c_group, 'transaction.updated', txn_payload)
+            publish_event(c_group, 'payment.success', txn_payload)
+            publish_event(c_group, 'wallet.balance_updated', wallet_payload)
+
+            publish_event(m_group, 'merchant.transaction_updated', txn_payload)
+            publish_event(m_group, 'merchant.payment_received', txn_payload)
+            publish_event(m_group, 'merchant.payable_updated', merchant_payable_payload)
+
+            publish_event(ADMIN_GROUP, 'admin.transaction_updated', txn_payload)
+            publish_event(ADMIN_GROUP, 'admin.payment_processed', admin_processed_payload)
+            publish_event(ADMIN_GROUP, 'admin.ledger_updated', {'transaction_id': txn.transaction_id})
+
+        db_transaction.on_commit(_notify_success)
         return txn
 
 
@@ -131,5 +188,21 @@ def simulate_payment_failure(transaction_id, reason='Simulated provider callback
         txn.status = Transaction.STATUS_FAILED
         txn.failure_reason = reason or 'Simulated provider callback failure'
         txn.save(update_fields=['status', 'failure_reason', 'updated_at'])
+
+        txn_payload = _txn_event_payload(txn)
+        admin_processed_payload = {**txn_payload, 'outcome': 'FAILED'}
+
+        def _notify_failure():
+            c_group = customer_group(txn.customer_id)
+            m_group = merchant_group(txn.merchant_id)
+            publish_event(c_group, 'transaction.updated', txn_payload)
+            publish_event(c_group, 'payment.failed', txn_payload)
+
+            publish_event(m_group, 'merchant.transaction_updated', txn_payload)
+
+            publish_event(ADMIN_GROUP, 'admin.transaction_updated', txn_payload)
+            publish_event(ADMIN_GROUP, 'admin.payment_processed', admin_processed_payload)
+
+        db_transaction.on_commit(_notify_failure)
         return txn
 

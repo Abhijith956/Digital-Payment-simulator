@@ -8,7 +8,14 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { merchantService } from '../../services/merchantService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { merchantNavItems } from './merchantNav';
+
+const MERCHANT_SETTLEMENT_EVENTS = [
+  'merchant.settlement_created',
+  'merchant.settlement_updated',
+  'merchant.payable_updated',
+];
 
 export default function MerchantSettlements() {
   const [data, setData] = useState(null);
@@ -30,9 +37,11 @@ export default function MerchantSettlements() {
 
   useEffect(() => {
     fetchSettlements();
-    const interval = setInterval(() => fetchSettlements(true), 6000);
-    return () => clearInterval(interval);
   }, [fetchSettlements]);
+
+  useWebSocket(MERCHANT_SETTLEMENT_EVENTS, () => {
+    fetchSettlements(true);
+  });
 
   return (
     <PortalLayout

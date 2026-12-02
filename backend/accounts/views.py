@@ -6,6 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .serializers import LoginSerializer, UserSerializer
+from .ws_tickets import TICKET_TTL_SECONDS, issue_ws_ticket
 
 
 class LoginView(APIView):
@@ -42,4 +43,21 @@ class CurrentUserView(APIView):
 
 class RefreshTokenView(TokenRefreshView):
     permission_classes = [AllowAny]
+
+
+class WebSocketTicketView(APIView):
+    """Issue a short-lived single-use ticket so browsers never put JWTs in WebSocket URLs."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not request.user.is_active:
+            return Response(
+                {'detail': 'Inactive user cannot open a WebSocket connection.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        ticket = issue_ws_ticket(request.user.id)
+        return Response(
+            {'ticket': ticket, 'expires_in': TICKET_TTL_SECONDS},
+            status=status.HTTP_200_OK,
+        )
 

@@ -7,7 +7,16 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { customerService } from '../../services/customerService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { customerNavItems } from './customerNav';
+
+const CUSTOMER_TXN_EVENTS = [
+  'transaction.created',
+  'transaction.updated',
+  'payment.success',
+  'payment.failed',
+  'transaction.settlement_updated',
+];
 
 export default function CustomerTransactions() {
   const [transactions, setTransactions] = useState([]);
@@ -42,9 +51,11 @@ export default function CustomerTransactions() {
 
   useEffect(() => {
     fetchTransactions();
-    const interval = setInterval(() => fetchTransactions(true), 7000);
-    return () => clearInterval(interval);
   }, [fetchTransactions]);
+
+  useWebSocket(CUSTOMER_TXN_EVENTS, () => {
+    fetchTransactions(true);
+  });
 
   const totalPages = Math.max(1, Math.ceil(count / 10));
 

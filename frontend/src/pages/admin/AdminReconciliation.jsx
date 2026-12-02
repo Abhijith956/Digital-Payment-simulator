@@ -7,7 +7,10 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { adminService } from '../../services/adminService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { adminNavItems } from './adminNav';
+
+const ADMIN_RECON_EVENTS = ['admin.reconciliation_completed'];
 
 export default function AdminReconciliation() {
   const [records, setRecords] = useState([]);
@@ -15,8 +18,8 @@ export default function AdminReconciliation() {
   const [running, setRunning] = useState(false);
   const [banner, setBanner] = useState({ type: 'success', message: '' });
 
-  const fetchReconciliations = useCallback(async () => {
-    setLoading(true);
+  const fetchReconciliations = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await adminService.getReconciliations();
       setRecords(data);
@@ -33,6 +36,10 @@ export default function AdminReconciliation() {
   useEffect(() => {
     fetchReconciliations();
   }, [fetchReconciliations]);
+
+  useWebSocket(ADMIN_RECON_EVENTS, () => {
+    fetchReconciliations(true);
+  });
 
   const handleRun = async () => {
     setRunning(true);

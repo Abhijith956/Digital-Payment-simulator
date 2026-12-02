@@ -7,7 +7,10 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { merchantService } from '../../services/merchantService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { merchantNavItems } from './merchantNav';
+
+const MERCHANT_PAYMENT_EVENTS = ['merchant.transaction_updated', 'merchant.payment_received'];
 
 export default function MerchantPayments() {
   const [payments, setPayments] = useState([]);
@@ -42,16 +45,18 @@ export default function MerchantPayments() {
 
   useEffect(() => {
     fetchPayments();
-    const interval = setInterval(() => fetchPayments(true), 6000);
-    return () => clearInterval(interval);
   }, [fetchPayments]);
+
+  useWebSocket(MERCHANT_PAYMENT_EVENTS, () => {
+    fetchPayments(true);
+  });
 
   const totalPages = Math.max(1, Math.ceil(count / 10));
 
   return (
     <PortalLayout
       title="Incoming Payments"
-      subtitle="Customer payments received by your merchant terminal (auto-refreshes every 6s)"
+      subtitle="Customer payments received by your merchant terminal (real-time WebSocket updates)"
       navItems={merchantNavItems}
     >
       <ToastBanner type="error" message={error} onClose={() => setError('')} />

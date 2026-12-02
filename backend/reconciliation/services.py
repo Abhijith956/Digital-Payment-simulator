@@ -1,7 +1,10 @@
 from decimal import Decimal
 import uuid
+from django.db import transaction as db_transaction
 from django.db.models import Sum
 from django.utils import timezone
+
+from config.events import ADMIN_GROUP, publish_event
 
 from ledger.models import LedgerEntry
 from merchants.models import Merchant
@@ -184,11 +187,22 @@ def run_reconciliation():
         ),
     }
 
-    return Reconciliation.objects.create(
-        reconciliation_reference=_generate_reconciliation_reference(),
-        status=overall_status,
-        ledger_status=ledger_status,
-        settlement_status=settlement_status,
-        details=details,
-    )
+    with db_transaction.atomic():
+        record = Reconciliation.objects.create(
+            reconciliation_reference=_generate_reconciliation_reference(),
+            status=overall_status,
+            ledger_status=ledger_status,
+            settlement_status=settlement_status,
+            details=details,
+        )
+        payload = {
+            'reconciliation_reference': record.reconciliation_reference,
+            'status': record.status,
+            'ledger_status': record.ledger_status,
+            'settlement_status': record.settlement_status,
+        }
+        db_transaction.on_commit(
+            lambda: publish_event(ADMIN_GROUP, 'admin.reconciliation_completed', payload)
+        )
+        return record
 

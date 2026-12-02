@@ -5,6 +5,7 @@ from django.db import transaction as db_transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from config.events import ADMIN_GROUP, customer_group, merchant_group, publish_event
 from merchants.models import Merchant
 from transactions.models import Transaction
 from .models import SettlementBatch, SettlementTransaction
@@ -51,6 +52,7 @@ def create_settlement_batches(merchant_identifier=None):
             grouped[txn.merchant_id].append(txn)
 
         created_batches = []
+        pending_notifications = []
         for merchant_pk in sorted(grouped.keys()):
             merchant_txns = grouped[merchant_pk]
             merchant = Merchant.objects.select_for_update().get(id=merchant_pk)
@@ -75,5 +77,55 @@ def create_settlement_batches(merchant_identifier=None):
 
             created_batches.append(batch)
 
+            customer_txn_map = defaultdict(list)
+            for t in merchant_txns:
+                customer_txn_map[t.customer_id].append(t.transaction_id)
+
+            pending_notifications.append({
+                'merchant_pk': merchant.id,
+                'merchant_id': merchant.merchant_id,
+                'batch_reference': batch.batch_reference,
+                'total_amount': str(batch.total_amount),
+                'transaction_count': batch.transaction_count,
+                'status': batch.status,
+                'payable_balance': str(merchant.payable_balance),
+                'outstanding_payable_balance': str(merchant.outstanding_payable_balance),
+                'customer_txn_map': dict(customer_txn_map),
+            })
+
+        def _notify_settlements():
+            for item in pending_notifications:
+                batch_payload = {
+                    'batch_reference': item['batch_reference'],
+                    'merchant_id': item['merchant_id'],
+                    'total_amount': item['total_amount'],
+                    'transaction_count': item['transaction_count'],
+                    'status': item['status'],
+                }
+                m_group = merchant_group(item['merchant_pk'])
+                publish_event(m_group, 'merchant.settlement_created', batch_payload)
+                publish_event(m_group, 'merchant.settlement_updated', batch_payload)
+                publish_event(m_group, 'merchant.payable_updated', {
+                    'merchant_id': item['merchant_id'],
+                    'payable_balance': item['payable_balance'],
+                    'outstanding_payable_balance': item['outstanding_payable_balance'],
+                    'currency': 'LRD',
+                })
+
+                for cust_id, txn_ids in item['customer_txn_map'].items():
+                    publish_event(
+                        customer_group(cust_id),
+                        'transaction.settlement_updated',
+                        {
+                            'batch_reference': item['batch_reference'],
+                            'transaction_ids': txn_ids,
+                            'status': item['status'],
+                        },
+                    )
+
+                publish_event(ADMIN_GROUP, 'admin.settlement_created', batch_payload)
+                publish_event(ADMIN_GROUP, 'admin.settlement_updated', batch_payload)
+
+        db_transaction.on_commit(_notify_settlements)
         return created_batches
 

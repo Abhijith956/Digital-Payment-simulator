@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWebSocketContext } from '../context/WebSocketContext';
 
 export default function PortalLayout({ title, subtitle, navItems, children }) {
   const { user, logout } = useAuth();
+  const { status: wsStatus } = useWebSocketContext();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -114,6 +116,32 @@ export default function PortalLayout({ title, subtitle, navItems, children }) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                wsStatus === 'connected'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  wsStatus === 'connected'
+                    ? 'bg-emerald-500'
+                    : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {wsStatus === 'connected'
+                ? 'Live'
+                : wsStatus === 'reconnecting'
+                ? 'Reconnecting'
+                : wsStatus === 'connecting'
+                ? 'Connecting'
+                : 'Offline'}
+            </span>
             <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
               Currency: LRD
             </span>

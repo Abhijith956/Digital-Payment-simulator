@@ -7,6 +7,7 @@ import ToastBanner from '../../components/ToastBanner';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { customerService } from '../../services/customerService';
 import { extractErrorMessage, formatCurrency } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { customerNavItems } from './customerNav';
 
 export default function CustomerInitiatePayment() {
@@ -42,6 +43,12 @@ export default function CustomerInitiatePayment() {
     };
     load();
   }, []);
+
+  useWebSocket(['wallet.balance_updated'], (evt) => {
+    if (evt.data?.balance !== undefined) {
+      setWallet((prev) => (prev ? { ...prev, balance: evt.data.balance } : prev));
+    }
+  });
 
   const merchantObj = merchants.find((m) => m.merchant_id === selectedMerchant);
 

@@ -8,7 +8,10 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { adminService } from '../../services/adminService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { adminNavItems } from './adminNav';
+
+const ADMIN_LEDGER_EVENTS = ['admin.ledger_updated'];
 
 export default function AdminLedger() {
   const [entries, setEntries] = useState([]);
@@ -19,8 +22,8 @@ export default function AdminLedger() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchLedger = useCallback(async () => {
-    setLoading(true);
+  const fetchLedger = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params = { page };
       if (search.trim()) params.search = search.trim();
@@ -39,6 +42,10 @@ export default function AdminLedger() {
   useEffect(() => {
     fetchLedger();
   }, [fetchLedger]);
+
+  useWebSocket(ADMIN_LEDGER_EVENTS, () => {
+    fetchLedger(true);
+  });
 
   const totalPages = Math.max(1, Math.ceil(count / 20));
 

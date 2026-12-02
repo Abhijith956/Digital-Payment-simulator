@@ -16,7 +16,16 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { merchantService } from '../../services/merchantService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { merchantNavItems } from './merchantNav';
+
+const MERCHANT_DASHBOARD_EVENTS = [
+  'merchant.payment_received',
+  'merchant.payable_updated',
+  'merchant.settlement_created',
+  'merchant.settlement_updated',
+  'merchant.transaction_updated',
+];
 
 export default function MerchantDashboard() {
   const [data, setData] = useState(null);
@@ -38,14 +47,28 @@ export default function MerchantDashboard() {
 
   useEffect(() => {
     fetchDashboard();
-    const interval = setInterval(() => fetchDashboard(true), 6000);
-    return () => clearInterval(interval);
   }, [fetchDashboard]);
+
+  useWebSocket(MERCHANT_DASHBOARD_EVENTS, (evt) => {
+    if (evt.event === 'merchant.payable_updated' && evt.data) {
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              total_payable_balance: evt.data.payable_balance ?? prev.total_payable_balance,
+              outstanding_payable_balance:
+                evt.data.outstanding_payable_balance ?? prev.outstanding_payable_balance,
+            }
+          : prev
+      );
+    }
+    fetchDashboard(true);
+  });
 
   return (
     <PortalLayout
       title="Merchant Operations Dashboard"
-      subtitle="Live incoming payment tracking and payable balance summary (auto-refreshes every 6s)"
+      subtitle="Live incoming payment tracking and payable balance summary via WebSocket"
       navItems={merchantNavItems}
     >
       <ToastBanner type="error" message={error} onClose={() => setError('')} />

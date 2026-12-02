@@ -30,7 +30,18 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import ToastBanner from '../../components/ToastBanner';
 import { adminService } from '../../services/adminService';
 import { extractErrorMessage, formatCurrency } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { adminNavItems } from './adminNav';
+
+const ADMIN_DASHBOARD_EVENTS = [
+  'admin.transaction_created',
+  'admin.transaction_updated',
+  'admin.payment_processed',
+  'admin.ledger_updated',
+  'admin.settlement_created',
+  'admin.settlement_updated',
+  'admin.reconciliation_completed',
+];
 
 const STATUS_COLORS = {
   PROVIDER_PENDING: '#f59e0b',
@@ -45,8 +56,8 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchDashboard = useCallback(async () => {
-    setLoading(true);
+  const fetchDashboard = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminService.getDashboard();
       setData(res);
@@ -61,6 +72,10 @@ export default function AdminDashboard() {
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
+
+  useWebSocket(ADMIN_DASHBOARD_EVENTS, () => {
+    fetchDashboard(true);
+  });
 
   return (
     <PortalLayout

@@ -8,7 +8,15 @@ import EmptyState from '../../components/EmptyState';
 import ToastBanner from '../../components/ToastBanner';
 import { adminService } from '../../services/adminService';
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../../utils/format';
+import { useWebSocket } from '../../hooks/useWebSocket';
 import { adminNavItems } from './adminNav';
+
+const ADMIN_TXN_EVENTS = [
+  'admin.transaction_created',
+  'admin.transaction_updated',
+  'admin.payment_processed',
+  'admin.settlement_created',
+];
 
 export default function AdminTransactions() {
   const [transactions, setTransactions] = useState([]);
@@ -26,8 +34,8 @@ export default function AdminTransactions() {
   const [detailTxn, setDetailTxn] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const fetchTransactions = useCallback(async () => {
-    setLoading(true);
+  const fetchTransactions = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params = { page };
       if (statusFilter) params.status = statusFilter;
@@ -49,6 +57,19 @@ export default function AdminTransactions() {
   useEffect(() => {
     fetchTransactions();
   }, [fetchTransactions]);
+
+  useWebSocket(ADMIN_TXN_EVENTS, (evt) => {
+    fetchTransactions(true);
+    if (
+      detailTxn?.transaction_id &&
+      evt.data?.transaction_id === detailTxn.transaction_id
+    ) {
+      adminService
+        .getTransactionDetail(detailTxn.transaction_id)
+        .then(setDetailTxn)
+        .catch(() => {});
+    }
+  });
 
   const openDetail = async (txnId) => {
     setDetailLoading(true);
